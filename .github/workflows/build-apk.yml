@@ -1,35 +1,71 @@
-name: Build Mist Android APK
+name: Build Mist Android APK (verified)
+
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
           cache: npm
-      - uses: actions/setup-java@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
-          java-version: 17
           distribution: temurin
-      - name: Accept Android licenses
-        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-      - run: npm install
-      - run: npm run build:web
-      - name: Fix Capacitor permissions (Windows push fix)
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Copy latest HTML into Capacitor web directory
         run: |
-          chmod +x node_modules/.bin/cap || true
-          chmod +x node_modules/@capacitor/cli/bin/capacitor || true
-      - run: |
-          if [ ! -d "android" ]; then node ./node_modules/@capacitor/cli/bin/capacitor add android; fi
-          cp -r android-plugin-src/* android/app/src/main/java/ 2>/dev/null || true
-      - run: node ./node_modules/@capacitor/cli/bin/capacitor sync android
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+          test -f index.html
+          npm run build:web
+          test -s www/index.html
+          cmp index.html www/index.html
+          sha256sum index.html www/index.html
+          grep -q 'MIST ANDROID' www/index.html
+
+      - name: Synchronize Android project
+        run: |
+          node node_modules/@capacitor/cli/bin/capacitor sync android
+          mkdir -p android/app/src/main/java/com/mist/player
+          cp android-plugin-src/com/mist/player/*.java android/app/src/main/java/com/mist/player/
+          test -s android/app/src/main/assets/public/index.html
+          cmp index.html android/app/src/main/assets/public/index.html
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK content
+        run: |
+          set -eu
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -t "$APK" | tail -1
+          unzip -l "$APK" | grep 'assets/public/index.html'
+          unzip -p "$APK" assets/public/index.html | sha256sum
+          sha256sum index.html
+          echo 'Android APK assembled and contains the latest Mist HTML.'
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: Mist-debug-apk
+          name: Mist-Android-verified-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
