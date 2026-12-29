@@ -12,7 +12,7 @@ public class MainActivity extends BridgeActivity {
     private final BroadcastReceiver mediaReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context ctx, Intent intent) {
             String a = intent.getStringExtra("action");
-            if (a == null) return;
+            if (a == null || getBridge() == null || getBridge().getWebView() == null) return;
             String action = a.replace("com.mist.player.", "").toLowerCase();
             String js = "(function(){try{window.dispatchEvent(new CustomEvent('mist-media-action',{detail:'" + action + "'}))}catch(e){}})()";
             getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
@@ -20,8 +20,9 @@ public class MainActivity extends BridgeActivity {
     };
 
     @Override protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+        // Capacitor must know about local plugins BEFORE the bridge is created.
         registerPlugin(MistMediaPlugin.class);
+        super.onCreate(savedInstanceState);
         IntentFilter f = new IntentFilter("com.mist.player.MEDIA_ACTION");
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             registerReceiver(mediaReceiver, f, Context.RECEIVER_NOT_EXPORTED);
@@ -29,7 +30,7 @@ public class MainActivity extends BridgeActivity {
             registerReceiver(mediaReceiver, f);
         }
     }
-    // FIX: must be public, not protected, to override BridgeActivity.onDestroy()
+
     @Override public void onDestroy() {
         try { unregisterReceiver(mediaReceiver); } catch (Exception ignored) {}
         super.onDestroy();
