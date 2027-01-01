@@ -148,3 +148,69 @@ if 'public void artwork(PluginCall call)' not in p:
 plugin.write_text(p)
 helper.write_text(h)
 print('Native cover art retrieval enabled')
+
+# v4.1.2: Native Android document save picker. Adds a method to the existing
+# registered MistMediaPlugin rather than changing MainActivity or the manifest.
+p=plugin.read_text()
+if 'public void saveBackup(PluginCall call)' not in p:
+    additions={
+        'import android.content.Intent;':'import android.content.Intent;',
+        'import androidx.activity.result.ActivityResult;':'import androidx.activity.result.ActivityResult;',
+        'import com.getcapacitor.annotation.ActivityCallback;':'import com.getcapacitor.annotation.ActivityCallback;',
+        'import java.io.OutputStream;':'import java.io.OutputStream;',
+        'import java.nio.charset.StandardCharsets;':'import java.nio.charset.StandardCharsets;'
+    }
+    for imp in additions:
+        if imp not in p:
+            # Java imports can be placed anywhere among the other imports.
+            pos=p.find('import ')
+            if pos<0: raise RuntimeError('Missing Java import section in MistMediaPlugin')
+            p=p[:pos]+imp+'\n'+p[pos:]
+    anchor='    @PluginMethod\n    public void stop(PluginCall call) {'
+    assert p.count(anchor)==1, 'Could not locate MistMediaPlugin.stop()'
+    addition='''    @PluginMethod
+    public void saveBackup(PluginCall call) {
+        String json = call.getString("content", "");
+        if (json.isEmpty() || json.length() > 8_000_000) {
+            call.reject("Backup content is empty or too large");
+            return;
+        }
+        String filename = call.getString("fileName", "Mist-backup.json");
+        if (!filename.matches("[A-Za-z0-9._-]{1,100}") || !filename.endsWith(".json")) filename = "Mist-backup.json";
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, filename);
+        startActivityForResult(call, intent, "onBackupDestination");
+    }
+
+    @ActivityCallback
+    private void onBackupDestination(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != android.app.Activity.RESULT_OK ||
+                result.getData() == null || result.getData().getData() == null) {
+            JSObject response = new JSObject();
+            response.put("cancelled", true);
+            call.resolve(response);
+            return;
+        }
+        try {
+            String json = call.getString("content", "");
+            android.net.Uri uri = result.getData().getData();
+            try (OutputStream out = getContext().getContentResolver().openOutputStream(uri, "w")) {
+                if (out == null) throw new java.io.IOException("Storage provider unavailable");
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            JSObject response = new JSObject();
+            response.put("saved", true);
+            call.resolve(response);
+        } catch (Exception e) {
+            call.reject("Could not save backup: " + e.getMessage());
+        }
+    }
+
+'''
+    p=p.replace(anchor,addition+anchor,1)
+    plugin.write_text(p)
+    print('Native Android backup save picker enabled')
