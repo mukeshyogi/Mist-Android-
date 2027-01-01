@@ -1,4 +1,4 @@
-name: Build Mist Android APK (v4.0.9)
+name: Build Mist Android APK (verified)
 
 on:
   push:
@@ -35,16 +35,13 @@ jobs:
           test -s www/index.html
           cmp index.html www/index.html
           sha256sum index.html www/index.html
-          grep -q 'id="screen"' www/index.html
+          grep -q 'MIST ANDROID' www/index.html
 
       - name: Synchronize Android project
         run: |
           node node_modules/@capacitor/cli/bin/capacitor sync android
           mkdir -p android/app/src/main/java/com/mist/player
           cp android-plugin-src/com/mist/player/*.java android/app/src/main/java/com/mist/player/
-          python3 scripts/patch-native-java.py
-          python3 scripts/patch-android-manifest.py
-          python3 scripts/patch-android-back.py
           test -s android/app/src/main/assets/public/index.html
           cmp index.html android/app/src/main/assets/public/index.html
 
@@ -68,6 +65,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Mist-Android-v4.0.9-debug-apk
+          name: Mist-Android-verified-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
