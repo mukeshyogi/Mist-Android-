@@ -112,3 +112,39 @@ if 'private Bitmap artworkFor(String mediaId)' not in h:
 plugin.write_text(p)
 helper.write_text(h)
 print('Native plugin updated: notification permission, embedded artwork and foreground service')
+
+# Cover-art fallback: the phone's MediaMetadataRetriever understands M4A/FLAC
+# artwork and MP3 picture formats that the web-only ID3 reader cannot.
+if 'import android.util.Base64;' not in h:
+    h=h.replace('import android.graphics.Bitmap;', 'import android.graphics.Bitmap;\nimport android.util.Base64;', 1)
+if 'public String artworkDataUri(String mediaId)' not in h:
+    anchor='    private Bitmap artworkFor(String mediaId) {'
+    assert h.count(anchor)==1, 'Cannot locate artworkFor() helper'
+    h=h.replace(anchor, '''    public String artworkDataUri(String mediaId) {
+        Bitmap art = artworkFor(mediaId);
+        if (art == null) return "";
+        try {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            if (!art.compress(Bitmap.CompressFormat.JPEG, 78, out)) return "";
+            byte[] image = out.toByteArray();
+            if (image.length > 1200000) return "";
+            return "data:image/jpeg;base64," + Base64.encodeToString(image, Base64.NO_WRAP);
+        } catch (Exception ignored) { return ""; }
+    }
+
+'''+anchor,1)
+if 'public void artwork(PluginCall call)' not in p:
+    anchor='    @PluginMethod\n    public void stop(PluginCall call) {'
+    assert p.count(anchor)==1, 'Cannot locate native plugin stop() method'
+    p=p.replace(anchor, '''    @PluginMethod
+    public void artwork(PluginCall call) {
+        JSObject result = new JSObject();
+        String id = call.getString("mediaId", "");
+        result.put("data", helper == null ? "" : helper.artworkDataUri(id));
+        call.resolve(result);
+    }
+
+'''+anchor,1)
+plugin.write_text(p)
+helper.write_text(h)
+print('Native cover art retrieval enabled')
